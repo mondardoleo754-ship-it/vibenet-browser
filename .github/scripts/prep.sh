@@ -1,73 +1,92 @@
 #!/bin/bash
-# VibeNet Browser — fase prepare (pola Helium prep.sh).
-# Checkout depot_tools + fetch Chromium + overlay Kiwi + tulis args.gn.
-# Dijalankan di job prepare (runner baru). Cache hasil fase ini diekspor
-# ke artifact build-cache-arm64 di akhir job (export-cache.sh).
+# VibeNet Browser — prep job (sekali jalan, di job `prep`).
+# Tugas: siapkan pohon build Chromium 105 + overlay Kiwi, lalu `gn gen`.
+# Dijalankan lewat composite action dengan prepare-only=true.
+# Asumsi: working dir = checkout fork (branch kiwi), runner ubuntu-24.04.
+#
+# Keputusan versi (lihat BUILD_SPLIT_PLAN.md §1):
+#   Baseline = Chromium 105.0.5195.24 (tag), sesuai CHROMIUM_VERSION
+#   overlay Kiwi. BUKAN 132 — overlay Kiwi ditulis untuk 105.
 set -euxo pipefail
 
-# === 0. Env, checkout & versions ========================================
-_base_dir="${GITHUB_WORKSPACE:-$(pwd)}"
-_version_dir="${GITHUB_WORKSPACE:-$(pwd)}"
+CHROMIUM_TAG="${CHROMIUM_TAG:-105.0.5195.24}"
+WORKSPACE="${GITHUB_WORKSPACE:-$(pwd)}"
+CHROMIUM_DIR="${WORKSPACE}/chromium"
+DEPOT_TOOLS_DIR="${HOME}/depot_tools"
 
-cd "$_base_dir"
-[ -f CHROMIUM_VERSION ] || { echo "FATAL: CHROMIUM_VERSION tidak ada"; exit 1; }
-[ -f KIWI_VERSION ] || { echo "FATAL: KIWI_VERSION tidak ada"; exit 1; }
+# 0. Diagnosis versi — dicatat di log, tidak menggagalkan job.
+echo "--- fork branches ---"
+git branch -a | head -n 20 || true
+echo "--- CHROMIUM_VERSION (overlay kiwi) ---"
+cat CHROMIUM_VERSION || true
+echo "--- merge-base kiwi vs chromium (diagnosis saja) ---"
+git merge-base HEAD origin/chromium 2>/dev/null || echo "NO MERGE BASE"
+git log --oneline -3 origin/chromium 2>/dev/null || true
 
-mkdir -p chromium depot_tools
+# 1. depot_tools (sudah di-clone oleh composite action; pastikan di PATH).
+export PATH="${DEPOT_TOOLS_DIR}:${PATH}"
+which fetch gclient gn || true
 
-# === 1. depot_tools ======================================================
-if [ ! -d depot_tools/.git ]; then
-  git clone --depth 1 --single-branch \
-    https://chromium.googlesource.com/chromium/tools/depot_tools.git depot_tools
+# 2. Fetch Chromium base (tanpa history — hemat waktu + disk).
+#    `fetch chromium` membuat $CHROMIUM_DIR/src di main terbaru;
+#    lalu checkout tag 105 dan sync deps ke revisi tag tersebut.
+mkdir -p "${CHROMIUM_DIR}"
+cd "${CHROMIUM_DIR}"
+if [ ! -d src ]; then
+  fetch --nohooks --no-history chromium
+fi
+cd src
+git fetch --depth 1 origin "tag" "${CHROMIUM_TAG}" || git fetch origin "tag" "${CHROMIUM_TAG}"
+git checkout "${CHROMIUM_TAG}"
+# Sync semua deps (third_party, Android SDK/NDK via CIPD, dsb.)
+# ke revisi yang dipin DEPS pada tag ini.
+gclient sync --nohooks --with_branch_heads --with_tags -j8 || gclient sync --nohooks -j4
+
+# 3. Terapkan overlay Kiwi (branch kiwi di fork) di atas src.
+#    Overlay MENANG kalau ada file yang sama (cp -a, tanpa --delete:
+#    file Chromium yang tidak ada di overlay tetap dipertahankan).
+#    TODO (verifikasi di run pertama): hitung file yang tertimpa vs
+#    file baru, dan pastikan tidak ada file overlay yang seharusnya
+#    MENGHAPUS file Chromium (cp tidak bisa menyatakan penghapusan).
+echo "--- applying kiwi overlay ---"
+for d in base chrome components content extensions net remoting services third_party toolbox ui; do
+  if [ -d "${WORKSPACE}/${d}" ]; then
+    cp -a "${WORKSPACE}/${d}/." "${CHROMIUM_DIR}/src/${d}/" 2>/dev/null || (mkdir -p "${CHROMIUM_DIR}/src/${d}" && cp -a "${WORKSPACE}/${d}/." "${CHROMIUM_DIR}/src/${d}/")
+  fi
+done
+# File di root overlay (mis. CHROMIUM_VERSION) — salin kalau ada.
+cp -a "${WORKSPACE}/CHROMIUM_VERSION" "${CHROMIUM_DIR}/src/" 2>/dev/null || true
+echo "overlay applied; src size:"
+du -sh "${CHROMIUM_DIR}/src"
+
+# 4. Dependensi host + Android.
+#    TODO: verifikasi nama script di tree 105 — install-build-deps-android.sh
+#    ada di Chromium modern; kalau di 105 tidak ada, lewati (runhooks yang urus SDK).
+sudo "${CHROMIUM_DIR}/src/build/install-build-deps.sh" --no-chromeos-fonts || echo "WARN: install-build-deps.sh gagal — lanjut, mungkin sudah terpasang"
+if [ -x "${CHROMIUM_DIR}/src/build/install-build-deps-android.sh" ]; then
+  sudo "${CHROMIUM_DIR}/src/build/install-build-deps-android.sh" || echo "WARN: install-build-deps-android.sh gagal — lanjut"
 fi
 
-# === 2. Fetch Chromium (gclient sync, tanpa hooks) =======================
-cd depot_tools
-export DEPOT_TOOLS_UPDATE=0
-if [ ! -f ../chromium/.gclient ]; then
-  cp ../.gclient_template ../chromium/.gclient 2>/dev/null || true
-  printf '%s\n' \
-    "solutions = [ { 'name': 'chromium', 'url': 'https://chromium.googlesource.com/chromium/src.git', 'deps_file': 'DEPS', 'managed': False, 'custom_deps': {}, 'custom_vars': {}, } ]" \
-    > ../chromium/.gclient
-fi
-cd ..
+# 5. runhooks — download Android SDK/NDK + JDK (CIPD) + hooks lain.
+cd "${CHROMIUM_DIR}/src"
+gclient runhooks || echo "WARN: runhooks gagal — cek log, mungkin SDK tidak ter-download"
 
-# === 3. Checkout Chromium =================================================
-cd chromium
-
-VERSION=$(cat ../CHROMIUM_VERSION)
-KIWI_VERSION=$(cat ../KIWI_VERSION)
-
-# Jika chromium/ kosong, clone. Jika sudah ada dari cache artifact,
-# fetch ulang dan checkout versi target.
-if [ ! -d .git ]; then
-  git init .
-  git remote add origin https://chromium.googlesource.com/chromium/src.git 2>/dev/null || true
+# 6. Keystore DEV (pola Kiwi: android_keystore_path="../../keystore.jks"
+#    relatif terhadap out/android_arm64, nama "dev", password publik).
+#    APK baseline ini HANYA untuk tes — bukan keystore release.
+if [ ! -f "${CHROMIUM_DIR}/keystore.jks" ]; then
+  keytool -genkeypair -v -keystore "${CHROMIUM_DIR}/keystore.jks" \
+    -alias dev -keyalg RSA -keysize 2048 -validity 10000 \
+    -storepass public_password -keypass public_password \
+    -dname "CN=VibeNet Dev, OU=VibeNet, O=VibeNet, L=Dev, ST=Dev, C=ID" \
+    || echo "WARN: keytool gagal — signing mungkin gagal di akhir, lihat plan §5"
 fi
 
-git fetch --no-tags --depth 1 origin "$VERSION"
-git checkout -f FETCH_HEAD
+# 7. gn gen dengan args.gn baseline.
+bash "${WORKSPACE}/.github/scripts/write-args-gn.sh"
+gn gen out/android_arm64
+test -f out/android_arm64/build.ninja || { echo "FATAL: build.ninja tidak ter-generate"; exit 1; }
 
-# === 4. gclient sync ======================================================
-cd ..
-./depot_tools/gclient sync --nohooks --no-history -D \
-  --revision "src@$VERSION" \
-  --jobs 4
-
-# === 5. Overlay Kiwi ======================================================
-cd chromium
-rm -rf src_tmp
-
-# Overlay Kiwi dari repo VibeNet (path lokal, BUKAN upstream kiwi).
-git clone --depth 1 --single-branch --branch "kiwi-$KIWI_VERSION" \
-  https://github.com/mondardoleo754-ship-it/kiwi-browser.git kiwi_src || true
-
-if [ -d kiwi_src ]; then
-  rsync -a --delete --exclude=.git kiwi_src/ ./
-  rm -rf kiwi_src
-fi
-
-# === 6. Verifikasi ========================================================
-echo "--- verifikasi file penting ---"
-test -f chrome/android/java/src/org/chromium/chrome/browser/ChromeTabbedActivity.java || echo "Peringatan: ChromeTabbedActivity.java tidak ada (cek overlay)"
-ls -lh
+echo "--- prep selesai ---"
+df -h
+du -sh "${CHROMIUM_DIR}"
