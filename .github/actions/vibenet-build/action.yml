@@ -1,112 +1,76 @@
-# VibeNet Browser — composite action untuk satu fase split-build.
-# Pola: tiga job di build-split.yml memanggil action ini dengan phase
-# berbeda (prep / compile / android). Tiap job jalan di runner BARU
-# (maks 6 jam), jadi cache diekstrak dari artifact di awal job dan
-# diekspor ulang di akhir job — lewat .github/scripts/*.sh.
-name: VibeNet build phase
+name: Build VibeNet (split part)
+description: One split-build part for VibeNet Browser (Kiwi Android arm64), Helium pattern without Docker
 
 inputs:
-  arch:
-    description: "Target architecture"
+  prepare-only:
+    description: "If 'true', run only preparation steps (fetch Chromium, overlay, gn gen)."
     required: false
-    default: arm64
-  runs-on:
-    description: "Runner image"
+    default: "false"
+  final:
+    description: "If 'true', this job is the last part and should fail if it runs out of time."
     required: false
-    default: ubuntu-latest
-  phase:
-    description: "Build phase: prep, compile, android"
-    required: true
+    default: "false"
+
+outputs:
+  status:
+    description: "Build status: 'running' if build isn't complete, 'completed' if it is."
+    value: ${{ steps.build.outputs.status }}
 
 runs:
   using: composite
   steps:
-    # NOTE: composite action TIDAK bisa punya `runs-on` sendiri.
-    # Action ini dipanggil dari reusable workflow dengan `uses:`
-    # di level job, jadi steps di sini jalan di runner job itu.
-
-    - name: Checkout
-      uses: actions/checkout@v4
-
-    - name: Prepare environment
+    - name: Set up depot_tools
       shell: bash
       run: |
-        set -euxo pipefail
-        sudo apt-get update -qq
-        sudo apt-get install -y -qq python3 curl git xz-utils zstd tar zip unzip lsb-release ca-certificates
-        python3 --version
-        git --version
-        git lfs --version
-        zstd --version
+        if [ ! -d "$HOME/depot_tools" ]; then
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+        fi
+        echo "$HOME/depot_tools" >> "$GITHUB_PATH"
 
-    # Fase prep: depot_tools + fetch + overlay + gn args.
-    # Fase compile/android: import cache dulu (fase prep sudah export).
-    - name: Import build cache (compile/android)
-      if: inputs.phase != 'prep'
+    - name: Free up runner space
+      if: runner.environment == 'github-hosted'
       shell: bash
-      run: .github/scripts/import-cache.sh
+      run: bash ./.github/scripts/cleanup-android.sh
 
-    - name: Free disk space (Android SDK etc.)
-      if: inputs.phase == 'android'
+    - name: Download build cache
+      if: ${{ inputs.prepare-only != 'true' }}
+      uses: actions/download-artifact@v4
+      with:
+        name: build-cache-arm64
+        path: .github/cache/
+
+    - name: Import build cache
+      if: ${{ inputs.prepare-only != 'true' }}
       shell: bash
-      run: .github/scripts/cleanup-android.sh
+      run: bash ./.github/scripts/import-cache.sh
 
-    - name: Prepare (checkout depot_tools, fetch, overlay)
-      if: inputs.phase == 'prep'
+    - name: Run sccache
+      if: ${{ inputs.prepare-only != 'true' }}
+      uses: mozilla-actions/sccache-action@v0.0.9
+
+    - name: Prepare build tree
+      if: ${{ inputs.prepare-only == 'true' }}
       shell: bash
-      run: .github/scripts/prep.sh
+      run: bash ./.github/scripts/prep.sh
 
-    - name: Write args.gn
-      if: inputs.phase == 'compile'
+    - name: Build
+      if: ${{ inputs.prepare-only != 'true' }}
+      id: build
       shell: bash
-      run: .github/scripts/write-args-gn.sh
+      env:
+        _gha_final: ${{ inputs.final }}
+        _runner_environment: ${{ runner.environment }}
+      run: bash ./.github/scripts/build.sh
 
-    - name: Compile (gn + ninja)
-      if: inputs.phase == 'compile'
+    - name: Export build cache
       shell: bash
-      run: .github/scripts/build.sh
+      run: bash ./.github/scripts/export-cache.sh
 
-    - name: Build Android APK (gradle)
-      if: inputs.phase == 'android'
-      shell: bash
-      run: |
-        set -euxo pipefail
-        cd chromium
-        ./chrome/android/gradlew -p out/Default vibenetBrowserDebug \
-          --offline --stacktrace
-        cd ..
-        ls -lh chromium/out/Default/*.apk
-
-    - name: Create BUILD_INFO.txt
-      if: inputs.phase == 'android'
-      shell: bash
-      run: |
-        set -euxo pipefail
-        APK=chromium/out/Default/VibeNetBrowser-arm64.apk
-        ls -lh "$APK"
-        {
-          echo "VibeNet Browser 0.1.0 baseline"
-          echo "chromium=$(cat CHROMIUM_VERSION)"
-          echo "kiwi=$(cat KIWI_VERSION)"
-          echo "sha256=$(sha256sum "$APK" | cut -d' ' -f1)"
-        } > BUILD_INFO.txt
-        cat BUILD_INFO.txt
-
-    - name: Upload APK artifact
-      if: inputs.phase == 'android'
+    - name: Upload build cache
       uses: actions/upload-artifact@v4
       with:
-        name: vibenet-browser-apk
-        path: |
-          chromium/out/Default/VibeNetBrowser-arm64.apk
-          BUILD_INFO.txt
+        name: build-cache-arm64
+        path: .github/cache/build-cache-arm64.tar.zst
         if-no-files-found: error
-        retention-days: 7
-        compression-level: 0
-
-    # Export cache di akhir tiap job agar job berikutnya bisa import.
-    # Upload-artifact selalu jalan, walau step sebelumnya gagal.
-    - name: Export build cache
-      if: always()
-      shell: bash
-      run: .github/scripts/export-cache.sh
+        overwrite: true
+        retention-days: 14
