@@ -1,0 +1,112 @@
+# VibeNet Browser — composite action untuk satu fase split-build.
+# Pola: tiga job di build-split.yml memanggil action ini dengan phase
+# berbeda (prep / compile / android). Tiap job jalan di runner BARU
+# (maks 6 jam), jadi cache diekstrak dari artifact di awal job dan
+# diekspor ulang di akhir job — lewat .github/scripts/*.sh.
+name: VibeNet build phase
+
+inputs:
+  arch:
+    description: "Target architecture"
+    required: false
+    default: arm64
+  runs-on:
+    description: "Runner image"
+    required: false
+    default: ubuntu-latest
+  phase:
+    description: "Build phase: prep, compile, android"
+    required: true
+
+runs:
+  using: composite
+  steps:
+    # NOTE: composite action TIDAK bisa punya `runs-on` sendiri.
+    # Action ini dipanggil dari reusable workflow dengan `uses:`
+    # di level job, jadi steps di sini jalan di runner job itu.
+
+    - name: Checkout
+      uses: actions/checkout@v4
+
+    - name: Prepare environment
+      shell: bash
+      run: |
+        set -euxo pipefail
+        sudo apt-get update -qq
+        sudo apt-get install -y -qq python3 curl git xz-utils zstd tar zip unzip lsb-release ca-certificates
+        python3 --version
+        git --version
+        git lfs --version
+        zstd --version
+
+    # Fase prep: depot_tools + fetch + overlay + gn args.
+    # Fase compile/android: import cache dulu (fase prep sudah export).
+    - name: Import build cache (compile/android)
+      if: inputs.phase != 'prep'
+      shell: bash
+      run: .github/scripts/import-cache.sh
+
+    - name: Free disk space (Android SDK etc.)
+      if: inputs.phase == 'android'
+      shell: bash
+      run: .github/scripts/cleanup-android.sh
+
+    - name: Prepare (checkout depot_tools, fetch, overlay)
+      if: inputs.phase == 'prep'
+      shell: bash
+      run: .github/scripts/prep.sh
+
+    - name: Write args.gn
+      if: inputs.phase == 'compile'
+      shell: bash
+      run: .github/scripts/write-args-gn.sh
+
+    - name: Compile (gn + ninja)
+      if: inputs.phase == 'compile'
+      shell: bash
+      run: .github/scripts/build.sh
+
+    - name: Build Android APK (gradle)
+      if: inputs.phase == 'android'
+      shell: bash
+      run: |
+        set -euxo pipefail
+        cd chromium
+        ./chrome/android/gradlew -p out/Default vibenetBrowserDebug \
+          --offline --stacktrace
+        cd ..
+        ls -lh chromium/out/Default/*.apk
+
+    - name: Create BUILD_INFO.txt
+      if: inputs.phase == 'android'
+      shell: bash
+      run: |
+        set -euxo pipefail
+        APK=chromium/out/Default/VibeNetBrowser-arm64.apk
+        ls -lh "$APK"
+        {
+          echo "VibeNet Browser 0.1.0 baseline"
+          echo "chromium=$(cat CHROMIUM_VERSION)"
+          echo "kiwi=$(cat KIWI_VERSION)"
+          echo "sha256=$(sha256sum "$APK" | cut -d' ' -f1)"
+        } > BUILD_INFO.txt
+        cat BUILD_INFO.txt
+
+    - name: Upload APK artifact
+      if: inputs.phase == 'android'
+      uses: actions/upload-artifact@v4
+      with:
+        name: vibenet-browser-apk
+        path: |
+          chromium/out/Default/VibeNetBrowser-arm64.apk
+          BUILD_INFO.txt
+        if-no-files-found: error
+        retention-days: 7
+        compression-level: 0
+
+    # Export cache di akhir tiap job agar job berikutnya bisa import.
+    # Upload-artifact selalu jalan, walau step sebelumnya gagal.
+    - name: Export build cache
+      if: always()
+      shell: bash
+      run: .github/scripts/export-cache.sh
