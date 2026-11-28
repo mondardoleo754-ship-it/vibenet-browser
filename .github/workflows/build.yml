@@ -1,0 +1,60 @@
+# VibeNet Browser — entry workflow (pola Helium build.yml).
+# Trigger manual dari tab Actions. Satu run = rantai split-build lengkap.
+# Syarat: repo HARUS PUBLIC (runner gratis tanpa batas menit + spek
+# 4 vCPU/16 GB). Di repo private Free, build ini mati di menit + storage
+# artifact — lihat BUILD_SPLIT_PLAN.md §0.
+name: Build VibeNet Browser (Android arm64)
+
+on:
+  workflow_dispatch:
+    inputs:
+      runner:
+        required: false
+        description: "Runner image to use"
+        default: "ubuntu-latest"
+      do-release:
+        required: false
+        type: boolean
+        description: "Create a GitHub release with the APK after build is done"
+        default: false
+
+permissions:
+  contents: write
+
+# Satu build jalan dalam satu waktu — dua run bersamaan akan berebut
+# artifact build-cache-arm64 yang sama namanya.
+concurrency:
+  group: vibenet-build
+  cancel-in-progress: false
+
+jobs:
+  build:
+    name: Build VibeNet Browser (split, arm64)
+    uses: ./.github/workflows/build-split.yml
+    secrets: inherit
+    with:
+      arch: arm64
+      runs-on: ${{ inputs.runner }}
+
+  release:
+    name: Create release
+    runs-on: ubuntu-latest
+    needs: build
+    if: ${{ inputs.do-release }}
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: vibenet-browser-apk
+          path: dist/
+
+      - name: Create GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euxo pipefail
+          ls -lh dist/
+          TAG="vibenet-0.1.0-baseline-$(date +%Y%m%d)-run${GITHUB_RUN_NUMBER}"
+          gh release create "$TAG" dist/VibeNetBrowser-arm64.apk dist/BUILD_INFO.txt \
+            --title "VibeNet Browser 0.1.0 baseline (arm64)" \
+            --notes "Baseline Kiwi Android arm64 (Chromium 105 + overlay kiwi, TANPA modul scrape). APK dev-signed, untuk tes. Lihat BUILD_INFO.txt untuk sha256."
