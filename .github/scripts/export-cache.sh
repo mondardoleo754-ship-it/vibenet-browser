@@ -1,28 +1,29 @@
 #!/bin/bash
-# VibeNet Browser — export build cache ke artifact (pola Helium).
-# Tar + zstd seluruh workspace (chromium + depot_tools + out/) lalu upload
-# sebagai artifact build-cache-arm64. Dipanggil di akhir tiap job
-# (prep/compile/android) — step ini `if: always()` di action.yml.
+# VibeNet Browser — export build cache (pola Helium export-cache.sh).
+# Seluruh pohon `chromium/` (checkout src + out/android_arm64) di-tar +
+# zstd jadi SATU artifact build-cache-arm64.tar.zst.
+# TODO (risiko terbesar, lihat BUILD_SPLIT_PLAN.md §5): ukuran tar ini
+# belum diketahui — estimasi 15-40 GB terkompresi. Kalau disk runner
+# tidak muat untuk src + out + tar sekaligus, pecah jadi dua artifact
+# (chromium-src + build-out) atau buang `out/.../obj` dan andalkan sccache.
 set -euxo pipefail
 
 _base_dir="${GITHUB_WORKSPACE:-$(pwd)}"
-_cache_dir="${GITHUB_WORKSPACE:-$(pwd)}"
-_cache_tar="${_cache_dir}/build-cache-arm64.tar.zst"
+_cache_tar="${_base_dir}/.github/cache/build-cache-arm64.tar.zst"
 
-mkdir -p "$_cache_dir"
-
-# Jangan cache .git yang besar — cukup source tree + out/ + depot_tools.
-# (Chromium .git di-skip: fetch ulang di job berikutnya via prep.sh.)
 cd "$_base_dir"
 
-# Hapus tarball lama jika ada.
-rm -f "$_cache_tar"
+[ -d "chromium" ] || { echo "FATAL: direktori chromium tidak ada"; exit 1; }
 
-# Tar seluruh workspace, kecuali .git dan cache itu sendiri.
-tar --exclude='./.git' --exclude='./chromium/.git' --exclude='./.github/cache' --exclude='*.tar.zst' -cf - . | zstd -T0 -19 -o "$_cache_tar"
+mkdir -p "$(dirname "$_cache_tar")"
 
-ls -lh "$_cache_tar"
-du -sh "$_cache_tar"
+echo "--- ukuran sebelum export ---"
+df -h
+du -sh chromium
+du -sh chromium/src/out/android_arm64 2>/dev/null || true
 
-echo "--- setelah export ---"
+tar -cf - "chromium" | zstd -f -T0 -3 -o "${_cache_tar}"
+
+echo "--- ukuran artifact ---"
+ls -lh "${_cache_tar}"
 df -h
