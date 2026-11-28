@@ -1,0 +1,80 @@
+# VibeNet Browser — split build (pola Helium build-split.yml).
+# Rantai job berurutan, masing-masing ≤ 6 jam (batas runner GitHub),
+# lewat artifact build-cache-arm64 (~40 GB) antar job. Workflow ini
+# reusable (workflow_call) — dipanggil dari build.yml.
+name: Build VibeNet Browser (split, arm64)
+
+on:
+  workflow_call:
+    inputs:
+      arch:
+        type: string
+        default: arm64
+      runs-on:
+        type: string
+        default: ubuntu-latest
+
+permissions:
+  contents: write
+  actions: read
+
+# Batas 10 GB cache GitHub TIDAK berlaku di sini: cache raksasa lewat
+# ARTIFACT, bukan actions/cache (batas artifact repo public = tanpa batas).
+# Cache artifact disimpan di .github/cache/build-cache-arm64.tar.zst
+# (artifact build-cache-arm64) — diekstrak di awal tiap job, di-export
+# ulang di akhir job (prep/compile/android).
+jobs:
+  prepare:
+    name: 1. Prepare (checkout+depot_tools+fetch)
+    uses: ./.github/actions/vibenet-build
+    with:
+      arch: ${{ inputs.arch }}
+      runs-on: ${{ inputs.runs-on }}
+      phase: prep
+
+  compile:
+    name: 2. Compile (gn + ninja)
+    needs: prepare
+    uses: ./.github/actions/vibenet-build
+    with:
+      arch: ${{ inputs.arch }}
+      runs-on: ${{ inputs.runs-on }}
+      phase: compile
+
+  build-android:
+    name: 3. Build Android (gradle)
+    needs: compile
+    uses: ./.github/actions/vibenet-build
+    with:
+      arch: ${{ inputs.arch }}
+      runs-on: ${{ inputs.runs-on }}
+      phase: android
+
+  upload:
+    name: 4. Upload APK
+    runs-on: ubuntu-latest
+    needs: build-android
+    if: ${{ !cancelled() && needs.build-android.result == 'success' }}
+    steps:
+      - name: Download APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: vibenet-browser-apk
+          path: apk/
+
+      - name: List APK
+        run: |
+          set -euxo pipefail
+          ls -lh apk/
+          sha256sum apk/VibeNetBrowser-arm64.apk | tee apk/VibeNetBrowser-arm64.apk.sha256
+
+      - name: Upload APK + info
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibenet-browser-apk
+          path: |
+            apk/VibeNetBrowser-arm64.apk
+            apk/VibeNetBrowser-arm64.apk.sha256
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0
