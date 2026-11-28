@@ -1,0 +1,76 @@
+name: Build VibeNet (split part)
+description: One split-build part for VibeNet Browser (Kiwi Android arm64), Helium pattern without Docker
+
+inputs:
+  prepare-only:
+    description: "If 'true', run only preparation steps (fetch Chromium, overlay, gn gen)."
+    required: false
+    default: "false"
+  final:
+    description: "If 'true', this job is the last part and should fail if it runs out of time."
+    required: false
+    default: "false"
+
+outputs:
+  status:
+    description: "Build status: 'running' if build isn't complete, 'completed' if it is."
+    value: ${{ steps.build.outputs.status }}
+
+runs:
+  using: composite
+  steps:
+    - name: Set up depot_tools
+      shell: bash
+      run: |
+        if [ ! -d "$HOME/depot_tools" ]; then
+          git clone --depth 1 https://chromium.googlesource.com/chromium/tools/depot_tools.git "$HOME/depot_tools"
+        fi
+        echo "$HOME/depot_tools" >> "$GITHUB_PATH"
+
+    - name: Free up runner space
+      if: runner.environment == 'github-hosted'
+      shell: bash
+      run: bash ./.github/scripts/cleanup-android.sh
+
+    - name: Download build cache
+      if: ${{ inputs.prepare-only != 'true' }}
+      uses: actions/download-artifact@v4
+      with:
+        name: build-cache-arm64
+        path: .github/cache/
+
+    - name: Import build cache
+      if: ${{ inputs.prepare-only != 'true' }}
+      shell: bash
+      run: bash ./.github/scripts/import-cache.sh
+
+    - name: Run sccache
+      if: ${{ inputs.prepare-only != 'true' }}
+      uses: mozilla-actions/sccache-action@v0.0.9
+
+    - name: Prepare build tree
+      if: ${{ inputs.prepare-only == 'true' }}
+      shell: bash
+      run: bash ./.github/scripts/prep.sh
+
+    - name: Build
+      if: ${{ inputs.prepare-only != 'true' }}
+      id: build
+      shell: bash
+      env:
+        _gha_final: ${{ inputs.final }}
+        _runner_environment: ${{ runner.environment }}
+      run: bash ./.github/scripts/build.sh
+
+    - name: Export build cache
+      shell: bash
+      run: bash ./.github/scripts/export-cache.sh
+
+    - name: Upload build cache
+      uses: actions/upload-artifact@v4
+      with:
+        name: build-cache-arm64
+        path: .github/cache/build-cache-arm64.tar.zst
+        if-no-files-found: error
+        overwrite: true
+        retention-days: 14

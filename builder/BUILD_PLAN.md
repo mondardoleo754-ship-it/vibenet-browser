@@ -1,4 +1,15 @@
 # VibeNet Browser — BUILD PLAN (riset, 2026-11-28)
+> **KOREKSI 2026-11-28 21:47 — vonis §0 di bawah ini DIREVISI.**
+> Helium Browser TERBUKTI build Chromium penuh di GitHub Actions runner
+> gratis via split 10 job × 5 jam + artifact build-cache (bukti di
+> `builder/reference/helium/`, rencana di
+> `builder/workflows-split/BUILD_SPLIT_PLAN.md`). Jalur utama sekarang
+> adalah **split-build GitHub, repo PUBLIC** — bukan Oracle.
+> Isi file ini di bawah garis ini adalah riset AWAL (sebelum koreksi);
+> angka-angka mentahnya (disk/RAM/waktu Chromium) tetap benar, tapi
+> kesimpulan "GitHub Actions tidak bisa" sudah tidak berlaku.
+> Oracle tetap dicatat sebagai cadangan kalau kartu tersedia.
+
 Status: DRAFT. Belum ada build yang dijalankan. Jangan janji APK ready cepat.
 Base: kiwibrowser/src.next, branch `kiwi` 7be7edd, branch `chromium` c4ac1ae.
 Sumber angka: Chromium docs (100 GB disk, 8 GB RAM min / 16 GB+ direkomendasikan),

@@ -1,0 +1,205 @@
+# VibeNet Browser — split build (reusable workflow, pola Helium).
+# Dipanggil dari build.yml. SATU workflow run = rantai prep + 10 part +
+# package. Tiap part ninja maks 4j50m, lalu export state sebagai artifact
+# build-cache-arm64; part berikut import dan lanjut. Kalau satu part
+# selesai (APK ketemu), part sisanya di-skip otomatis via output status.
+# JANGAN edit jumlah part tanpa membaca BUILD_SPLIT_PLAN.md §5 (TODO ukuran artifact).
+name: VibeNet Split Build (Kiwi Android arm64)
+
+defaults:
+  run:
+    shell: bash
+
+on:
+  workflow_call:
+    inputs:
+      arch:
+        required: true
+        type: string
+      runs-on:
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  ARCH: ${{ inputs.arch }}
+
+jobs:
+  prep:
+    name: Prepare build tree
+    runs-on: ${{ inputs.runs-on }}
+    timeout-minutes: 350
+    steps:
+      - name: Checkout fork (kiwi overlay, full history for merge-base)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Prepare build tree
+        uses: ./.github/actions/vibenet-build
+        with:
+          prepare-only: true
+
+  build_part_01:
+    runs-on: ${{ inputs.runs-on }}
+    needs: prep
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vibenet-build
+        id: build
+
+  build_part_02:
+    runs-on: ${{ inputs.runs-on }}
+    if: needs.build_part_01.outputs.status == 'running'
+    needs: build_part_01
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vibenet-build
+        id: build
+
+  build_part_03:
+    runs-on: ${{ inputs.runs-on }}
+    if: needs.build_part_02.outputs.status == 'running'
+    needs: build_part_02
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vibenet-build
+        id: build
+
+  build_part_04:
+    runs-on: ${{ inputs.runs-on }}
+    if: needs.build_part_03.outputs.status == 'running'
+    needs: build_part_03
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vibenet-build
+        id: build
+
+  build_part_05:
+    runs-on: ${{ inputs.runs-on }}
+    if: needs.build_part_04.outputs.status == 'running'
+    needs: build_part_04
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vibenet-build
+        id: build
+
+  build_part_06:
+    runs-on: ${{ inputs.runs-on }}
+    if: needs.build_part_05.outputs.status == 'running'
+    needs: build_part_05
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vibenet-build
+        id: build
+
+  build_part_07:
+    runs-on: ${{ inputs.runs-on }}
+    if: needs.build_part_06.outputs.status == 'running'
+    needs: build_part_06
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vibenet-build
+        id: build
+
+  build_part_08:
+    runs-on: ${{ inputs.runs-on }}
+    if: needs.build_part_07.outputs.status == 'running'
+    needs: build_part_07
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vibenet-build
+        id: build
+
+  build_part_09:
+    runs-on: ${{ inputs.runs-on }}
+    if: needs.build_part_08.outputs.status == 'running'
+    needs: build_part_08
+    timeout-minutes: 350
+    outputs:
+      status: ${{ steps.build.outputs.status }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vibenet-build
+        id: build
+
+  build_part_10:
+    runs-on: ${{ inputs.runs-on }}
+    if: needs.build_part_09.outputs.status == 'running'
+    needs: build_part_09
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+      - uses: ./.github/actions/vibenet-build
+        with:
+          final: true
+
+  package:
+    runs-on: ${{ inputs.runs-on }}
+    if: ${{ !cancelled() && !failure()
+            && contains(fromJSON('["success", "skipped"]'),
+                        needs.build_part_10.result) }}
+    needs: build_part_10
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Download build cache
+        uses: actions/download-artifact@v4
+        with:
+          name: build-cache-arm64
+          path: .github/cache/
+
+      - name: Import build cache
+        run: bash ./.github/scripts/import-cache.sh
+
+      - name: Stage APK
+        run: |
+          set -euxo pipefail
+          APK="chromium/src/out/android_arm64/apks/ChromePublic.apk"
+          test -f "$APK" || { echo "FATAL: APK tidak ada di $APK"; ls -R chromium/src/out/android_arm64/apks/ || true; exit 1; }
+          mkdir -p dist
+          cp "$APK" dist/VibeNetBrowser-arm64.apk
+          ls -lh dist/
+          {
+            echo "VibeNet Browser — baseline arm64"
+            echo "run: ${GITHUB_RUN_ID}  ref: ${GITHUB_REF}  sha: ${GITHUB_SHA}"
+            echo "chromium: 105.0.5195.24 + overlay kiwi (branch kiwi, tanpa modul scrape)"
+            echo "apk: VibeNetBrowser-arm64.apk (ChromePublic.apk, keystore DEV)"
+            sha256sum dist/VibeNetBrowser-arm64.apk
+          } > dist/BUILD_INFO.txt
+          cat dist/BUILD_INFO.txt
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibenet-browser-apk
+          path: dist/
+          if-no-files-found: error
+          retention-days: 30
