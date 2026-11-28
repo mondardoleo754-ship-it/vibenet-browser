@@ -1,0 +1,82 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>VibeNet AI Scraper</title>
+  <style>
+    body {
+      margin: 0;
+      padding: 16px;
+      width: 310px;
+      background: #0b0f19;
+      color: #f8fafc;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    }
+    h2 {
+      margin: 0 0 6px 0;
+      font-size: 16px;
+      color: #38bdf8;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+    p {
+      margin: 0 0 14px 0;
+      font-size: 12px;
+      color: #94a3b8;
+      line-height: 1.4;
+    }
+    .btn {
+      width: 100%;
+      padding: 10px 14px;
+      border-radius: 8px;
+      border: 1px solid #38bdf8;
+      background: linear-gradient(135deg, #0284c7 0%, #2563eb 100%);
+      color: white;
+      font-weight: 700;
+      font-size: 13px;
+      cursor: pointer;
+      margin-bottom: 10px;
+    }
+    .btn.secondary {
+      background: #1e293b;
+      border-color: #334155;
+      color: #cbd5e1;
+    }
+    .tips {
+      margin-top: 10px;
+      padding: 10px;
+      background: #111827;
+      border: 1px solid #1e293b;
+      border-radius: 8px;
+      font-size: 11px;
+      color: #cbd5e1;
+      line-height: 1.45;
+    }
+  </style>
+</head>
+<body>
+  <h2>⚡ VibeNet AI Scraper <span style="font-size:11px;color:#94a3b8;">v2.12.0</span></h2>
+  <p>Pro Network & Endpoint Scraper khusus untuk <b>Vibe Coding Bot Automation</b> di Kiwi Browser.</p>
+
+  <div class="tips" id="sessionInfo" style="margin:0 0 10px 0;">
+    🆔 Sesi: <b id="sessionIdText" style="color:#38bdf8;">memuat…</b><br/>
+    🔀 Hop: <b id="sessionHopsText">-</b> • 📡 BG event: <b id="sessionBgText">-</b>
+  </div>
+
+  <button class="btn" id="togglePanelBtn">📱 Munculkan / Sembunyikan Panel di Web</button>
+  <button class="btn secondary" id="newSessionBtn">🆕 Sesi Baru (reset rantai capture)</button>
+  <button class="btn secondary" id="clearStorageBtn">🗑 Bersihkan Log Tersimpan</button>
+
+  <div class="tips">
+    <b>💡 Cara Pakai buat Vibe Coding:</b><br/>
+    1. Buka web target, klik tombol melayang <b>⚡ VibeNet</b> di kanan bawah layar.<br/>
+    2. Lakukan aksi di web (login / klik tombol / cari data).<br/>
+    3. Klik endpoint yang muncul lalu tekan <b>"✨ Copy AI Vibe-Code Prompt"</b> atau centang beberapa endpoint lalu klik <b>"🤖 Copy Flow"</b>.<br/>
+    4. Paste langsung ke AI Agent (ChatGPT / Claude / Gemini / Cursor)!
+  </div>
+
+  <script src="popup.js"></script>
+</body>
+</html>

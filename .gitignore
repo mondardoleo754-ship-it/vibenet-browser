@@ -1,0 +1,23 @@
+# Build outputs & secrets — JANGAN PERNAH di-commit.
+out/
+.cipd/
+*.apk
+*.aab
+*.jks
+*.keystore
+*.pem
+*.key
+keystore*.txt
+local.properties
+# args.gn asli (berisi password/key) — JANGAN PERNAH di-commit.
+# Pakai args.gn.example sebagai template.
+args.gn
+# Chromium / depot_tools caches (puluhan GB).
+.git-cache/
+ccache/
+# OS / editor.
+.DS_Store
+*.swp
+.idea/
+*.orig
+*.rej

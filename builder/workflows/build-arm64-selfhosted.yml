@@ -1,0 +1,135 @@
+# DRAFT — DO NOT DISPATCH until Phase 0-2 of BUILD_PLAN.md are done:
+#   - fork exists (public), rebase target decided (105 vs 132),
+#   - Oracle A1 instance online, self-hosted runner registered with
+#     label `vibenet-arm64`, 200 GB disk, ccache dir present.
+# This workflow does the FULL build. Cold build: 8-12h on 4 OCPU/24 GB.
+# Self-hosted job limit is 5 days (not 6h), ninja is incremental,
+# so a killed run can be resumed — do NOT rm -rf out/ between runs.
+# Copy to: <fork>/.github/workflows/build-arm64.yml
+name: VibeNet Build arm64 (self-hosted)
+
+on:
+  workflow_dispatch:
+    inputs:
+      target:
+        description: "GN target (default chrome_public_apk)"
+        required: false
+        default: "chrome_public_apk"
+      clean_out:
+        description: "Delete out/android_arm64 first? (almost never — kills incremental build)"
+        required: false
+        default: "no"
+
+jobs:
+  build:
+    # Self-hosted runner on Oracle A1. NEVER runs-on: ubuntu-latest here:
+    # hosted runners have 14 GB disk + 6h limit and CANNOT build Chromium.
+    runs-on: [self-hosted, vibenet-arm64]
+    timeout-minutes: 4320  # 3 days; self-hosted max is 5 days
+    env:
+      CHROMIUM_DIR: /home/ubuntu/chromium
+      CCACHE_DIR: /home/ubuntu/ccache
+      GIT_CACHE_PATH: /home/ubuntu/.git-cache
+    steps:
+      - name: Runner health (must show ~4 CPU, ~24 GB RAM, ~200 GB disk)
+        run: |
+          nproc; free -h; df -h
+          test -d "$CHROMIUM_DIR" || echo "FIRST RUN: checkout needed (Phase 3)"
+          du -sh "$CHROMIUM_DIR" 2>/dev/null || true
+          ccache -s || true
+
+      - name: Checkout fork overlay (kiwi branch, for args.gn + patches)
+        uses: actions/checkout@v4
+        with:
+          ref: kiwi
+          path: vibenet-overlay
+          fetch-depth: 1
+
+      - name: Prepare Chromium checkout (Phase 3 — first run only is slow)
+        run: |
+          set -e
+          # depot_tools is expected at /home/ubuntu/depot_tools (installed in Phase 2).
+          export PATH="/home/ubuntu/depot_tools:$PATH"
+          mkdir -p "$CHROMIUM_DIR"
+          cd "$CHROMIUM_DIR"
+          if [ ! -d src ]; then
+            echo "First checkout: fetch chromium (30 min - several hours, ~30 GB git cache)."
+            # NOTE: the exact fetch/gclient setup depends on the Phase 1
+            # decision (base 105 vs 132) and Kiwi's .gclient in
+            # kiwibrowser/dependencies. Do not guess it here — fill in
+            # after Phase 1, before the first dispatch.
+            echo "TODO(Phase 1): fill in fetch + gclient sync commands"
+            exit 1
+          fi
+          cd src
+          # Apply the kiwi overlay on top of the chromium base.
+          # The exact command (rebase result from Phase 1) goes here.
+          echo "TODO(Phase 1): apply overlay (rebase result) here"
+          gclient runhooks || true
+
+      - name: gn gen (arm64, Kiwi args, disk-saving tweaks)
+        run: |
+          set -e
+          export PATH="/home/ubuntu/depot_tools:$PATH"
+          cd "$CHROMIUM_DIR/src"
+          mkdir -p out/android_arm64
+          cat > out/android_arm64/args.gn <<'EOF'
+          target_os = "android"
+          target_cpu = "arm64"
+          is_debug = false
+          is_java_debug = false
+          android_channel = "dev"
+          is_official_build = true
+          is_component_build = false
+          is_chrome_branded = false
+          is_clang = true
+          symbol_level = 0
+          blink_symbol_level = 0
+          use_unofficial_version_number = false
+          android_default_version_code = "1"
+          android_keystore_name = "dev"
+          android_keystore_password = "public_password"
+          android_keystore_path = "../../keystore.jks"
+          android_default_version_name = "Git"
+          fieldtrial_testing_like_official_build = true
+          icu_use_data_file = false
+          enable_iterator_debugging = false
+          use_official_google_api_keys = false
+          ffmpeg_branding = "Chrome"
+          proprietary_codecs = true
+          enable_nacl = false
+          enable_widevine = false
+          enable_mse_mpeg2ts_stream_parser = true
+          enable_remoting = false
+          rtc_use_h264 = false
+          v8_use_external_startup_data = true
+          update_android_aar_prebuilts = true
+          enable_extensions = true
+          enable_pdf = false
+          enable_plugins = false
+          disable_android_lint = true
+          treat_warnings_as_errors = false
+          cc_wrapper = "ccache"
+          EOF
+          gn gen out/android_arm64
+
+      - name: ninja build (cold 8-12h, warm 1-3h — do not interrupt lightly)
+        run: |
+          set -e
+          export PATH="/home/ubuntu/depot_tools:$PATH"
+          cd "$CHROMIUM_DIR/src"
+          # keystore dev, generated once (pattern from Kiwi's own workflow)
+          if [ ! -f ../keystore.jks ]; then
+            keytool -genkey -v -keystore ../keystore.jks -alias dev \
+              -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass public_password -keypass public_password \
+              -dname "cn=VibeNet Browser (unverified), ou=Dev, o=VibeNet, c=ID"
+          fi
+          autoninja -C out/android_arm64 "${{ inputs.target }}"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: vibenet-arm64-apk
+          path: /home/ubuntu/chromium/src/out/android_arm64/apks/ChromePublic.apk
+          if-no-files-found: error

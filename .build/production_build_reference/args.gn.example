@@ -1,0 +1,40 @@
+# Template args.gn — SALINAN SANITASI dari referensi build Kiwi.
+# File args.gn ASLI dari upstream DIHAPUS dari fork ini karena berisi
+# password keystore + google_api_key + client_secret asli Kiwi.
+# JANGAN PERNAH commit args.gn berisi nilai asli ke repo ini.
+# Isi nilai sendiri saat build, atau biarkan builder mengisi dari secrets.
+target_os = "android"
+target_cpu = "arm64"
+is_debug = false
+is_java_debug = false
+android_channel = "dev"
+is_official_build = true
+is_component_build = false
+is_chrome_branded = false
+is_clang = true
+symbol_level = 0
+android_default_version_code = "1"
+android_keystore_name = "dev"
+android_keystore_password = "ISI-DI-RUNNER-DARI-SECRETS"
+android_keystore_path = "../../keystore.jks"
+android_default_version_name = "Git"
+fieldtrial_testing_like_official_build = true
+icu_use_data_file = false
+google_api_key = "ISI-DI-RUNNER-DARI-SECRETS"
+google_default_client_id = "42.apps.kiwibrowser.com"
+google_default_client_secret = "ISI-DI-RUNNER-DARI-SECRETS"
+use_official_google_api_keys = false
+ffmpeg_branding = "Chrome"
+proprietary_codecs = true
+enable_nacl = false
+enable_widevine = false
+enable_mse_mpeg2ts_stream_parser = true
+enable_remoting = false
+v8_use_external_startup_data = true
+update_android_aar_prebuilts = true
+enable_extensions = true
+enable_pdf = false
+enable_plugins = false
+disable_android_lint = true
+treat_warnings_as_errors = false
+cc_wrapper = "ccache"

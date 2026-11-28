@@ -1,0 +1,62 @@
+# Copyright 2026 VibeNet Browser contributors.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file (sama seperti Chromium / Kiwi).
+#
+# VibeNet native — modul scrape di network layer (CDP Network domain).
+# Target: Chromium 105 (overlay Kiwi branch `kiwi`).
+#
+# Dependensi:
+#   //base                     — Time, JSONReader, Base64, WeakPtr
+#   //content/public/browser   — WebContents, DevToolsAgentHost(Client)
+#   //content/browser          — (transitif, untuk DevToolsAgentHost impl)
+# JANGAN tambah dep ke //chrome/browser di sini — modul ini harus
+# tetap bisa dipakai dari komponen lain tanpa menarik seluruh chrome.
+# Java bridge (chrome/android/.../vibenet/) memakai JNI yang
+# di-generate dari vibenet_jni.h — lihat chrome/android/BUILD.gn
+# saat wiring (TODO di README modul).
+
+import("//build/config/android/rules.gni")
+
+source_set("vibenet") {
+  sources = [
+    "vibenet_devtools_agent.cc",
+    "vibenet_devtools_agent.h",
+    "vibenet_export.cc",
+    "vibenet_export.h",
+    "vibenet_network_observer.cc",
+    "vibenet_network_observer.h",
+    "vibenet_scoring.cc",
+    "vibenet_scoring.h",
+    "vibenet_session.cc",
+    "vibenet_session.h",
+    "vibenet_types.cc",
+    "vibenet_types.h",
+  ]
+
+  deps = [
+    "//base",
+    "//content/public/browser",
+  ]
+
+  # Modul ini tidak boleh menarik //net secara langsung di v1 —
+  # semua traffic masuk lewat CDP (lihat README: kenapa CDP, bukan
+  # patch net/). Kalau fallback URLRequestInterceptor diaktifkan
+  # nanti, tambah "//net" di sini + file interceptor-nya.
+}
+
+# Unit test untuk logika murni (std-only): scoring, sesi, export.
+# Dijalankan di host build, tanpa emulator:
+#   autoninja -C out/android_arm64 vibenet_unittests
+#   out/android_arm64/vibenet_unittests
+source_set("vibenet_unittests") {
+  testonly = true
+  sources = [
+    "vibenet_export_unittest.cc",
+    "vibenet_scoring_unittest.cc",
+    "vibenet_session_unittest.cc",
+  ]
+  deps = [
+    ":vibenet",
+    "//testing/gtest",
+  ]
+}

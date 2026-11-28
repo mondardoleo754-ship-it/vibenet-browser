@@ -1,0 +1,49 @@
+{
+  "action": {
+    "default_popup": "popup.html",
+    "default_title": "VibeNet AI Scraper"
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "content_scripts": [
+    {
+      "all_frames": true,
+      "js": [
+        "injected.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ],
+      "run_at": "document_start",
+      "world": "MAIN"
+    },
+    {
+      "all_frames": false,
+      "js": [
+        "lib.js",
+        "content.js"
+      ],
+      "matches": [
+        "<all_urls>"
+      ],
+      "run_at": "document_start"
+    }
+  ],
+  "description": "Professional Mobile Network Inspector & AI Context Generator for Vibe Coding Bot Automation on Kiwi Browser. v2.12: dedup dua arah WEBREQ+FETCH (tidak ada lagi baris dobel di export), merge hasil dedup ikut tersimpan, jaring pengaman dedup di export.",
+  "host_permissions": [
+    "<all_urls>"
+  ],
+  "manifest_version": 3,
+  "name": "VibeNet AI - Pro Traffic & Endpoint Scraper",
+  "permissions": [
+    "webRequest",
+    "webNavigation",
+    "tabs",
+    "storage",
+    "activeTab",
+    "scripting",
+    "unlimitedStorage"
+  ],
+  "version": "2.12.0"
+}

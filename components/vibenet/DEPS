@@ -1,0 +1,18 @@
+# Copyright 2026 VibeNet Browser contributors.
+# Use of this source code is governed by a BSD-style license that can be
+# found in the LICENSE file (sama seperti Chromium / Kiwi).
+#
+# DEPS komponen vibenet — aturan include (diperiksa PRESUBMIT).
+# Modul ini BOLEH include:
+#   base/*, content/public/browser/*, testing/gtest (test saja)
+# Modul ini TIDAK BOLEH include:
+#   chrome/*, net/* (v1 — lihat BUILD.gn: fallback interceptor
+#   nanti yang boleh buka dep net), extensions/*, third_party/blink/*
+# Alasan: vibenet harus tetap komponen kecil yang menempel di
+# network layer lewat CDP, bukan fork dari chrome/browser.
+
+include_rules = [
+  "+base",
+  "+content/public/browser",
+  "+testing/gtest",
+]

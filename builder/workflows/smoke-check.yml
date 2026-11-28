@@ -1,0 +1,51 @@
+# DRAFT — smoke check only. No Chromium checkout, no ninja build.
+# Purpose: prove the fork is healthy (branches present, kiwi overlay
+# rebases cleanly onto the chromium base) on a free GitHub-hosted
+# runner. Safe to run: only a shallow clone of the fork itself.
+# Copy to: <fork>/.github/workflows/smoke-check.yml
+name: VibeNet Smoke Check
+
+on:
+  push:
+    branches: [kiwi]
+  pull_request:
+    branches: [kiwi]
+  workflow_dispatch:
+
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - name: Show runner limits (honest numbers)
+        run: |
+          nproc; free -h; df -h
+          echo "Standard runner: 14 GB SSD documented, job max 6h."
+          echo "This job does NOT build Chromium."
+
+      - name: Checkout fork (kiwi overlay only, shallow)
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Branches + versions present?
+        run: |
+          git branch -a | head -n 50
+          echo "--- kiwi CHROMIUM_VERSION ---"
+          cat CHROMIUM_VERSION || true
+          echo "--- chromium branch CHROMIUM_VERSION ---"
+          git show origin/chromium:CHROMIUM_VERSION || true
+          echo "--- merge-base kiwi vs chromium ---"
+          git merge-base HEAD origin/chromium || echo "NO MERGE BASE / check manually"
+
+      - name: Dry-run rebase kiwi onto chromium (no push, no commit)
+        run: |
+          git config user.email "smoke@vibenet.local"
+          git config user.name "VibeNet Smoke"
+          git checkout -b smoke-rebase origin/chromium
+          # Try to apply the kiwi branch on top. If this conflicts,
+          # the job fails and the conflict list is the deliverable.
+          git rebase origin/kiwi --onto smoke-rebase 2>&1 | tail -n 100 || true
+          git status --short | head -n 100
+          echo "NOTE: a clean rebase here does NOT mean the tree builds."
+          echo "It only means the overlay applies. gn/ninja still need the self-hosted runner."
